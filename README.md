@@ -11,7 +11,7 @@ DSH Web 的「登录二维码」插件：在输入框下方加一个小按钮，
 
 ## 安装
 
-已发布到 npm（`dsh-login-qr@1.0.0`，MIT）：
+已发布到 npm（`dsh-login-qr@1.1.0`，MIT）：
 
 ```bash
 plugin_manager { action: "install_bundle", target: "dsh-login-qr" }

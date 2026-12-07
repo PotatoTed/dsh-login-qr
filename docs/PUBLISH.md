@@ -58,7 +58,7 @@ npm whoami --registry=https://registry.npmjs.org/    :: 应输出你的用户名
 
 :: 3) 发布
 npm run release             :: = npm publish --registry=https://registry.npmjs.org/
-npm pack --dry-run          # 确认体积与文件清单（当前：11 files / 33.7 kB）
+npm pack --dry-run          # 确认体积与文件清单（当前：11 files / 37.3 kB）
 ```
 
 ### 2FA 与访问令牌（本机实测）
