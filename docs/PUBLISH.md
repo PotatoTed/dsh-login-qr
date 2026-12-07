@@ -47,17 +47,50 @@ node scripts/prepublish.mjs --strict
 
 ## 1. 发到 npm
 
-第一次发要有 npm 账号（免费，公开包发布也免费）：
+第一次发要有 npm 账号（免费，公开包发布也免费）。2026 年起 npm 对发布强制 2FA，
+比老教程多几步：
 
 ```cmd
 :: 1) 去 https://www.npmjs.com/signup 注册，点邮箱里的验证链接
-:: 2) 本机登录，浏览器会弹授权页
-npm login
+:: 2) 登录时显式指定官方源（默认走镜像，镜像不允许注册/登录）
+npm login --registry=https://registry.npmjs.org/
+npm whoami --registry=https://registry.npmjs.org/    :: 应输出你的用户名
 
 :: 3) 发布
-npm publish                 # prepublishOnly 会自动再跑一次自检
-npm pack --dry-run          # 确认体积与文件清单（当前：10 files / 32.6 kB）
+npm run release             :: = npm publish --registry=https://registry.npmjs.org/
+npm pack --dry-run          # 确认体积与文件清单（当前：11 files / 33.7 kB）
 ```
+
+### 2FA 与访问令牌（本机实测）
+
+- **CLI 用不了 passkey**。npm 的 2FA 设置页如今只给 Security key / passkey，而
+  `npm publish --otp=` 只认 TOTP；`npm profile enable-2fa auth-and-writes` 也会因为
+  「已开启」而不再生成二维码。CLI 侧只剩一个可用办法：**Granular Access Token**。
+- 建令牌（npmjs.com → Access Tokens → Generate New Token → Granular Access Token）：
+  1. Packages and scopes：**Read and write** + **All packages**。
+     选 "Only select packages" 会踩坑——包还不存在时列表里没有它，令牌变成零权限，
+     发布报 `You may not perform that action with these credentials.`
+  2. Organizations：**No access**（留空报 `You must select at least one organization`）。
+  3. 勾 **Bypass two-factor authentication**，然后写进 `~/.npmrc`：
+     `//registry.npmjs.org/:_authToken=npm_xxx`（覆盖原来 session token 那一行即可）。
+- **到期提醒**：npm CLI 会打印
+  `Bypass-2FA tokens with direct-publish access will stop working in January 2027`
+  （<https://gh.io/bypass-2fa-tokens-no-longer-publish>）。届时改用 stage-only 令牌：
+  建令牌时选 `read-write-stage-only`，`npm publish` 先进暂存队列，再到网页用 passkey 批准
+  （CLI 对应 `npm stage list|view|approve|reject`）。
+
+### 发布是异步的
+
+`PUT` 返回 `202 Accepted`，registry 先建占位版本 `0.0.0-stage`
+（description 为 "Temporary package placeholder for staged publishing"），真实版本
+通常 1–3 分钟后才落库。别急着重复发布，这样确认：
+
+```cmd
+npm view dsh-login-qr version                      :: 看 dist-tags.latest
+curl -s https://registry.npmjs.org/dsh-login-qr | findstr /i "\"1.0.0\""
+```
+
+占位版 `0.0.0-stage` 删不掉，但低于 `latest`，不影响安装。
 
 发布**基本不可逆**：72 小时内可撤销，之后版本号永久占住、只能往上发新版本。
 
