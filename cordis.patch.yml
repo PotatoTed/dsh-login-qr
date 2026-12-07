@@ -1,0 +1,3 @@
+- insert:
+    - id: login-qr
+      name: 'dsh-login-qr'

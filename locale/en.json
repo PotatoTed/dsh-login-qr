@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Login QR",
+    "description": "Shows the current Web login link as a QR code so a phone on the same network can sign in without typing the token.",
+    "detail": "docs/DETAIL.md"
+  }
+}

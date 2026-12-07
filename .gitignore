@@ -1,0 +1,11 @@
+# dependencies (this package has none at runtime; npm may create this while publishing)
+node_modules/
+
+# build artifacts
+*.tgz
+dist/
+
+# scratch
+.tmp*/
+.DS_Store
+Thumbs.db

@@ -1,0 +1,58 @@
+{
+  "name": "dsh-login-qr",
+  "version": "1.0.0",
+  "private": false,
+  "type": "module",
+  "description": "Web-only login QR code: a composer-dock button that shows the current authenticated Web login link as a QR code.",
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "qr",
+    "qrcode",
+    "login",
+    "web"
+  ],
+  "license": "MIT",
+  "author": "potatoted (https://github.com/potatoted)",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/potatoted/dsh-login-qr.git"
+  },
+  "homepage": "https://github.com/potatoted/dsh-login-qr#readme",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "docs",
+    "icon.svg",
+    "README.md"
+  ],
+  "scripts": {
+    "release": "npm publish --registry=https://registry.npmjs.org/",
+    "preflight": "node scripts/prepublish.mjs --strict",
+    "prepublishOnly": "node scripts/prepublish.mjs"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation"
+      ]
+    }
+  }
+}

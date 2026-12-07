@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "登录二维码",
+    "description": "把当前 Web 登录链接显示成二维码，同一组网内的手机扫码即可登录，无需手输 token。",
+    "detail": "docs/DETAIL.md"
+  }
+}

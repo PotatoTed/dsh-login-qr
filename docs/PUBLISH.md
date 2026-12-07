@@ -1,0 +1,170 @@
+# 分发与上架
+
+这个包可以只拷目录用，也可以发到 npm 让别的机器按名字装，或者进插件市场。
+三条路互不冲突，按覆盖面从窄到宽排列。
+
+| 路径 | 适合 | 对面怎么装 |
+| --- | --- | --- |
+| 拷目录 | 自己几台机器、内网 | `plugin_manager install_bundle` 传绝对路径 |
+| 发 npm | 任何人 | `install_bundle target: "dsh-login-qr"` |
+| 进市场 | 任何人（可不看 README） | 市场里点安装 |
+
+---
+
+## 0. 发布前：元数据已齐
+
+`package.json` 的发布元数据已完整：`license: MIT`（含 `LICENSE` 文件）、`author`、`keywords`、
+`repository`（`potatoted/dsh-login-qr`）、`homepage`。
+
+代码已在本机 git 提交（分支 `main`，作者用的是 GitHub noreply 邮箱，不会暴露真实邮箱）。
+只差推到远程：
+
+```cmd
+cd <本仓目录>
+git remote add origin https://github.com/potatoted/dsh-login-qr.git
+git push -u origin main
+```
+
+推送后跑一次自检（`--strict` 下当前是 **0 warning**）：
+
+```cmd
+cd <本仓目录>
+node scripts/prepublish.mjs --strict
+```
+
+自检拦的是真问题，不是装饰：
+
+- `"private": true`（会直接挡 publish）
+- 缺文件、`exports`/`files`/`dsh.*` 结构不对、`cordis.patch.yml` 的行 `name` 与包名不一致（npm 改名后最常见的翻车点——行 name 一改，装上去就是断言失败）
+- `locale/*.json` 的 `meta.title|description|detail` 缺失
+- 图标超过 256 KiB 或不是 SVG
+- 看起来像真 token 的字符串（`?token=<24+ 位>`）——命中时**只报文件名和行号，不回显内容**
+- `index.js` / `client.js` 语法检查
+
+不加 `--strict` 时，缺 `license` 之类只算 warning；加 `--strict` 就把 warning 也当失败，适合放进 CI。
+
+---
+
+## 1. 发到 npm
+
+第一次发要有 npm 账号（免费，公开包发布也免费）：
+
+```cmd
+:: 1) 去 https://www.npmjs.com/signup 注册，点邮箱里的验证链接
+:: 2) 本机登录，浏览器会弹授权页
+npm login
+
+:: 3) 发布
+npm publish                 # prepublishOnly 会自动再跑一次自检
+npm pack --dry-run          # 确认体积与文件清单（当前：10 files / 32.6 kB）
+```
+
+发布**基本不可逆**：72 小时内可撤销，之后版本号永久占住、只能往上发新版本。
+
+包名是全球先到先得的。想避免撞名可以改用作用域 `@<你的用户名>/dsh-login-qr`——但那时
+`cordis.patch.yml` 的行 `name` 必须跟着改，否则装上去会断言失败（自检会拦住这一处）。
+
+发布后在别的机器上：
+
+```
+plugin_manager { action: "install_bundle", target: "dsh-login-qr" }
+```
+
+私有源同理，`install_bundle` 支持传 `registry`。装完后刷新一次 Web 页面即可出现按钮（客户端资源走 `/plugins/?…`），宿主侧无需重启。
+
+---
+
+## 2. 进 dshfind 索引
+
+地址：`https://api.dshfind.com/market/dsh-index.json`（本机市场默认已配置）。
+
+索引自身的说明是：只收录**已发布到 npm、且与 GitHub 仓库互相对应**的包，每日抓取并评分。
+所以顺序是：先把 `repository.url` 填成真实仓库 → 发 npm → 等它下一轮抓取。没有提交入口，也不需要。
+
+自查是否被收录：
+
+```cmd
+curl -s https://api.dshfind.com/market/dsh-index.json | findstr /i "dsh-login-qr"
+```
+
+---
+
+## 3. 进 awesome-dsh-plugin 列表
+
+地址：`https://cdn.jsdelivr.net/npm/dsh-plugin-catalog/index.json`（本机市场默认已配置），内容由
+`awesome-dsh-plugin` 仓库的 PR 驱动，站点再发布成 npm 上的 `dsh-plugin-catalog`。
+
+要做的事：
+
+1. 把包发到 npm（条目里的 `source.type` 是 `npm`，所以必须先有 npm 版本）；
+2. 给 `awesome-dsh-plugin/awesome-dsh-plugin` 提一个 PR，在列表里加一条，字段照抄现有条目：
+
+```json
+{
+  "name": "dsh-login-qr",
+  "title": "<owner>/dsh-login-qr",
+  "description": {
+    "en": "Web-only login QR code: scan it with a phone to sign in without typing the token.",
+    "zh": "仅在 Web 生效的登录二维码：手机扫码即可登录，不用手输 token。"
+  },
+  "homepage": "https://awesome-dsh-plugin.com/p/<owner>/dsh-login-qr/",
+  "repository": { "url": "https://github.com/<owner>/dsh-login-qr" },
+  "metadata": { "category": "ui", "keywords": [], "labels": [], "sortKeys": {} },
+  "versions": [{ "version": "1.0.0", "publishTimestamp": 0, "source": { "type": "npm" }, "engines": {} }]
+}
+```
+
+`category` 现有取值里和本插件最贴的是 `ui`。PR 合并后 jsDelivr 有缓存，条目生效可能要等一阵。
+
+---
+
+## 4. 自建目录（只给内网几台机器用，可选）
+
+市场支持把索引源指向**远程 URL、本地文件或本地目录**（目录里放 `plugins.json`），条目可以是内网仓库。
+这样不用发到公网 npm，几台机器也能在市场里看到并一键装。
+
+`plugins.json` 最小骨架：
+
+```json
+{
+  "format": 1,
+  "title": { "en": "My DSH plugins", "zh": "我的 DSH 插件" },
+  "description": { "en": "Internal plugins", "zh": "内网插件" },
+  "metadata": { "categories": { "ui": { "title": { "en": "UI", "zh": "界面" } } } },
+  "plugins": [
+    {
+      "name": "dsh-login-qr",
+      "url": "https://github.com/<owner>/dsh-login-qr",
+      "npm": "dsh-login-qr",
+      "description": { "en": "Login QR code for DSH Web.", "zh": "DSH Web 的登录二维码。" },
+      "metadata": { "category": "ui" }
+    }
+  ]
+}
+```
+
+两个坑，都来自市场实现而不是猜测：
+
+- **条目必须有可解析的 `url`**（GitHub 一类）或 `npm` 名。两者都为空的条目会解析成「不可安装」，在店里能看见却装不上。
+- 目录源的路径是**读到那台机器上**的，不是读到浏览器上；远程源可以用 `headers` 带鉴权（支持 env 展开）。
+
+索引源只能在界面里由你自己添加，工具不代劳。
+
+---
+
+## 5. 升级与已安装的机器
+
+| 安装方式 | 改完源码怎么生效 |
+| --- | --- |
+| 本地目录（`link:`，本机就是） | 不用重装，`plugin_manager set_plugin` 先 `false` 再 `true`，然后刷新页面 |
+| npm | 改 `version` → `npm publish` → 对面 `install_bundle` 重装 |
+
+版本号按语义走：改了 UI 或路由加功能 → minor；只修 bug → patch。别复用已发布过的版本号，npm 不允许覆盖。
+
+---
+
+## 6. 别做的事
+
+- **不要把 `?token=…` 写进 README、DETAIL 或截图**。包里有自检会拦，但手滑在 PR 描述里写就没人拦了。
+- **不要手改 profile 的 `package.json` / `cordis.patch.yml`**。一律走 `plugin_manager`，否则 bundle 的行 ID 和依赖分支会错位。
+- **不要在 README 里承诺「登录一定过期」**。365 天 cookie 是宿主策略，插件只能限制二维码（ticket）本身的有效期和使用次数，这个边界已经写在 README 与 DETAIL 里，别在分发文案里改口。
