@@ -124,32 +124,40 @@ curl -s https://api.dshfind.com/market/dsh-index.json | findstr /i "dsh-login-qr
 
 ## 3. 进 awesome-dsh-plugin 列表
 
-地址：`https://cdn.jsdelivr.net/npm/dsh-plugin-catalog/index.json`（本机市场默认已配置），内容由
-`awesome-dsh-plugin` 仓库的 PR 驱动，站点再发布成 npm 上的 `dsh-plugin-catalog`。
+地址：`https://awesome-dsh-plugin.com/plugins.json`（dshmarket 每次打开都会实时拉取；中国区优先读 npm 上的
+`https://cdn.jsdelivr.net/npm/dsh-plugin-catalog/index.json`）。这份列表由 `awesome-dsh-plugin` 仓库的 PR 驱动，
+**没有投稿表单**：一个插件就是 `data/plugins/<owner>__<repo>.yml` 一个文件。
 
-要做的事：
+已提交的条目（2026-12-07）：`data/plugins/PotatoTed__dsh-login-qr.yml`，PR
+[#21633](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/21633)。
 
-1. 把包发到 npm（条目里的 `source.type` 是 `npm`，所以必须先有 npm 版本）；
-2. 给 `awesome-dsh-plugin/awesome-dsh-plugin` 提一个 PR，在列表里加一条，字段照抄现有条目：
+再改条目时：
 
-```json
-{
-  "name": "dsh-login-qr",
-  "title": "<owner>/dsh-login-qr",
-  "description": {
-    "en": "Web-only login QR code: scan it with a phone to sign in without typing the token.",
-    "zh": "仅在 Web 生效的登录二维码：手机扫码即可登录，不用手输 token。"
-  },
-  "homepage": "https://awesome-dsh-plugin.com/p/<owner>/dsh-login-qr/",
-  "repository": { "url": "https://github.com/<owner>/dsh-login-qr" },
-  "metadata": { "category": "ui", "keywords": [], "labels": [], "sortKeys": {} },
-  "versions": [{ "version": "1.0.0", "publishTimestamp": 0, "source": { "type": "npm" }, "engines": {} }]
-}
+1. fork `awesome-dsh-plugin/awesome-dsh-plugin`，在 `data/plugins/` 下加或改上面那个 YAML（文件名必须等于 `url`
+   推出的 slug，大小写敏感：`PotatoTed__dsh-login-qr.yml`）；
+2. 本地跑官方校验：`npm ci && node scripts/generate-readme.mjs`（非零退出即不合法；两个 README 由脚本生成，不要手改）；
+3. 提 PR，等三关：`dsh.bundle` 探测、仓库满 1 天、站点构建。描述会被维护者逐句对照代码核，别写真做不到的事。
+
+条目字段（当前格式；旧的 `npm:` / `homepage` / `versions` 字段已废弃，registry 映射由站点自动探测）：
+
+```yaml
+url: https://github.com/PotatoTed/dsh-login-qr
+name: PotatoTed/dsh-login-qr
+category: ui
+icon: https://raw.githubusercontent.com/PotatoTed/dsh-login-qr/main/assets/icon-180.png
+description:
+  en: 'One line; any description containing ": " must be quoted.'
+  zh: '中文可选，缺了维护者会补。'
 ```
 
-`category` 现有取值里和本插件最贴的是 `ui`。PR 合并后 jsDelivr 有缓存，条目生效可能要等一阵。
+硬性要求：`package.json` 声明 `dsh.bundle`（只有 `dsh.client` 不可安装）、仓库创建满 1 天、有真实代码、仓库打
+`dsh-plugin` topic；`category` 取自 `agi ui usage theme model identity session memory tools wsl browser vision
+voice docs skill workflow git notify dev security remote market fun`。`icon` 只收 GitHub 托管的
+png/jpg/jpeg/webp（本仓库的 `assets/icon-180.png` 由 `icon.svg` 放大渲染），SVG 与第三方图床会被拒；截图放在本仓库
+`package.json` 旁的 `screenshots.json`（1-8 张相对路径），不在投稿 PR 里。
 
----
+合并后主仓库重新生成 README 并发布 `dsh-plugin-catalog`，市场侧刷新即可看到（通常当天，慢一点一天）。dshfind
+索引（第 2 节）是另一条线，自动抓取，不需要投稿。
 
 ## 4. 自建目录（只给内网几台机器用，可选）
 
