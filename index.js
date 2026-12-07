@@ -28,6 +28,7 @@ export const inject = ['webServer', 'connection', 'webApp'];
 
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { networkInterfaces } from 'node:os';
 import { dirname, join } from 'node:path';
 import { deflateSync } from 'node:zlib';
 
@@ -46,9 +47,6 @@ const DEFAULTS = {
   ttlMinutes: 10,
   // Redeeming twice covers a phone that reloads the redirected page once.
   maxUses: 3,
-  // Loopback is how the desktop browser usually reaches its own host; the
-  // EasyTier subnet is the only place a scanning phone can come from.
-  allowCidrs: ['127.0.0.1/32', '::1/128', '10.144.0.0/24'],
 };
 
 const LIMITS = {
@@ -172,6 +170,95 @@ function inCidr(address, cidr) {
   return (addr[whole] & mask) === (cidr.bytes[whole] & mask);
 }
 
+/* --------------------------------------------------------------- defaults --- */
+
+/** Dotted-quad text for four address bytes. */
+function ipv4Text(bytes) {
+  return bytes[0] + '.' + bytes[1] + '.' + bytes[2] + '.' + bytes[3];
+}
+
+/** Prefix length of a contiguous IPv4 netmask; null for anything else. */
+function prefixFromMask(mask) {
+  const bytes = ipBytes(mask);
+  if (!bytes || bytes.length !== 4) return null;
+  let bits = 0;
+  let zero = false;
+  for (const byte of bytes) {
+    for (let shift = 7; shift >= 0; shift -= 1) {
+      if ((byte >> shift) & 1) {
+        if (zero) return null; // a set bit after a cleared one is not a mask
+        bits += 1;
+      } else {
+        zero = true;
+      }
+    }
+  }
+  return bits;
+}
+
+/**
+ * The /24 a local IPv4 address sits in, keeping a narrower real prefix (a /32
+ * tunnel, a /26 segment) but never widening past one /24: this plugin hands out
+ * login links, so a host sitting on a /8 must not admit the whole /8 by default.
+ */
+function hostNetwork(address, netmask) {
+  const addr = ipBytes(address);
+  if (!addr || addr.length !== 4) return null;
+  if (addr[0] === 169 && addr[1] === 254) return null; // link-local, never a phone path
+  const hint = prefixFromMask(netmask);
+  const bits = hint === null ? 24 : Math.max(hint, 24);
+  const bytes = Uint8Array.from(addr);
+  for (let bit = bits; bit < 32; bit += 1) {
+    const index = bit >> 3;
+    bytes[index] &= ~(1 << (7 - (bit & 7))) & 0xff;
+  }
+  return ipv4Text(bytes) + '/' + bits;
+}
+
+/** RFC 1918 plus the CGNAT range overlay networks typically hand out. */
+function privateIPv4(bytes) {
+  return (
+    bytes[0] === 10 ||
+    (bytes[0] === 172 && bytes[1] >= 16 && bytes[1] <= 31) ||
+    (bytes[0] === 192 && bytes[1] === 168) ||
+    (bytes[0] === 100 && bytes[1] >= 64 && bytes[1] <= 127)
+  );
+}
+
+/**
+ * Networks a scanning phone can plausibly come from: loopback (the desktop
+ * browser reaching its own host) plus the subnet of every non-internal IPv4
+ * address this host currently owns. Detecting them instead of baking a vendor
+ * range in keeps the plugin usable on any LAN, VPN overlay or routed segment.
+ * Only private/CGNAT interfaces are added: a host on a public segment must opt
+ * in explicitly, so detection can never widen exposure to the internet.
+ */
+function defaultAllowCidrs() {
+  const cidrs = new Set(['127.0.0.1/32', '::1/128']);
+  let table = {};
+  try {
+    table = networkInterfaces() || {};
+  } catch {
+    table = {};
+  }
+  for (const entries of Object.values(table)) {
+    for (const entry of entries || []) {
+      if (!entry || entry.internal) continue;
+      if (entry.family !== 'IPv4' && entry.family !== 4) continue;
+      const addr = ipBytes(String(entry.address || ''));
+      if (!addr || addr.length !== 4 || !privateIPv4(addr)) continue;
+      const cidr = hostNetwork(String(entry.address || ''), String(entry.netmask || ''));
+      if (cidr) cidrs.add(cidr);
+    }
+  }
+  return [...cidrs];
+}
+
+/** Defaults are resolved per read so an interface added later is picked up. */
+function defaults() {
+  return { ...DEFAULTS, allowCidrs: defaultAllowCidrs() };
+}
+
 /** The peer address as Node reports it; proxies are not consulted on purpose. */
 function peerAddress(req) {
   const socket = req && req.socket;
@@ -182,9 +269,10 @@ function peerAddress(req) {
 /* ----------------------------------------------------------------- settings --- */
 
 function normalize(raw) {
+  const base = defaults();
   const source = raw && typeof raw === 'object' ? raw : {};
 
-  let allowCidrs = DEFAULTS.allowCidrs.slice();
+  let allowCidrs = base.allowCidrs;
   if (Array.isArray(source.allowCidrs)) {
     // An explicit empty list means "any network", which is why it is preserved.
     allowCidrs = source.allowCidrs
@@ -193,8 +281,8 @@ function normalize(raw) {
   }
 
   return {
-    ttlMinutes: clipInt(source.ttlMinutes, LIMITS.ttlMinutes, DEFAULTS.ttlMinutes),
-    maxUses: clipInt(source.maxUses, LIMITS.maxUses, DEFAULTS.maxUses),
+    ttlMinutes: clipInt(source.ttlMinutes, LIMITS.ttlMinutes, base.ttlMinutes),
+    maxUses: clipInt(source.maxUses, LIMITS.maxUses, base.maxUses),
     allowCidrs,
   };
 }
@@ -204,7 +292,7 @@ function loadSettings() {
     const text = readFileSync(stateFile(), 'utf8');
     return normalize(JSON.parse(text));
   } catch {
-    return normalize(DEFAULTS);
+    return normalize({});
   }
 }
 
@@ -219,10 +307,17 @@ function allowedNetworks(settings) {
   return settings.allowCidrs.map(parseCidr).filter(Boolean);
 }
 
+const LOOPBACK_V4 = parseCidr('127.0.0.1/32');
+const LOOPBACK_V6 = parseCidr('::1/128');
+
 function networkAllowed(req, settings) {
+  const address = ipBytes(peerAddress(req));
+  // The dialog is served to the host's own browser at 127.0.0.1, and so is this
+  // settings screen: a policy aimed at remote clients must not lock the local
+  // operator out of their own host. Remote peers are still filtered below.
+  if (inCidr(address, LOOPBACK_V4) || inCidr(address, LOOPBACK_V6)) return true;
   const networks = allowedNetworks(settings);
   if (networks.length === 0) return true;
-  const address = ipBytes(peerAddress(req));
   return networks.some((cidr) => inCidr(address, cidr));
 }
 
@@ -576,7 +671,7 @@ export function apply(ctx) {
         if (guard(ctx, req, res)) return;
 
         if (req.method === 'GET') {
-          sendJson(res, 200, { ...settings, limits: LIMITS });
+          sendJson(res, 200, { ...settings, limits: LIMITS, detectedCidrs: defaultAllowCidrs() });
           return;
         }
         if (req.method !== 'PUT' && req.method !== 'POST') {

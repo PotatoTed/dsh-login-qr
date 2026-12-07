@@ -20,7 +20,7 @@ window.__ModuleLoader__.load({
       en: {
         button: 'Login QR',
         title: 'Scan to sign in',
-        hint: 'Open this host on a phone in the same EasyTier network, then scan. The link stops working when it expires.',
+        hint: 'Open this host on a phone that can reach it — same LAN, or a network listed under allowed networks — then scan. The link stops working when it expires.',
         refresh: 'Refresh',
         copy: 'Copy link',
         close: 'Close',
@@ -28,7 +28,8 @@ window.__ModuleLoader__.load({
         ttlLabel: 'Link lifetime (minutes)',
         usesLabel: 'Scans allowed per code',
         cidrLabel: 'Allowed networks (CIDR, one per line)',
-        cidrHint: 'Empty means any network. Loopback and the EasyTier subnet are the usual entries.',
+        cidrHint: "Empty means any network. One CIDR per line, e.g. 127.0.0.1/32 or 192.168.1.0/24; the defaults come from this host's own interfaces.",
+        useDetected: "Use this host's networks",
         save: 'Save',
         cancel: 'Cancel',
         saved: 'Saved — new codes use these settings',
@@ -44,7 +45,7 @@ window.__ModuleLoader__.load({
       zh: {
         button: '登录二维码',
         title: '扫码登录',
-        hint: '手机与电脑在同一 EasyTier 组网内扫码即可。链接到期后自动失效，需要重新刷新。',
+        hint: '手机能访问到本机即可扫码（同一局域网，或设置里允许的网段）。链接到期后自动失效，需要重新刷新。',
         refresh: '刷新',
         copy: '复制链接',
         close: '关闭',
@@ -52,7 +53,8 @@ window.__ModuleLoader__.load({
         ttlLabel: '链接有效期（分钟）',
         usesLabel: '每个码可扫码次数',
         cidrLabel: '允许的网段（CIDR，每行一个）',
-        cidrHint: '留空表示不限制。本地回环与 EasyTier 网段是常用项。',
+        cidrHint: '留空表示不限制。每行一个 CIDR，例如 127.0.0.1/32、192.168.1.0/24；默认值取自本机网卡。',
+        useDetected: '填入本机网段',
         save: '保存',
         cancel: '取消',
         saved: '已保存，之后生成的码按新设置生效',
@@ -216,6 +218,7 @@ window.__ModuleLoader__.load({
       const [status, setStatus] = React.useState(null); // { kind, text }
       const [busy, setBusy] = React.useState(false);
       const [editing, setEditing] = React.useState(false);
+      const [detected, setDetected] = React.useState([]);
       const [form, setForm] = React.useState({ ttlMinutes: '10', maxUses: '3', allowCidrs: '' });
       const panelRef = React.useRef(null);
       const fieldRef = React.useRef(null);
@@ -272,6 +275,7 @@ window.__ModuleLoader__.load({
           const response = await fetch(SETTINGS_ROUTE, { credentials: 'same-origin', cache: 'no-store' });
           if (!response.ok) return;
           const current = await response.json();
+          setDetected(Array.isArray(current.detectedCidrs) ? current.detectedCidrs : []);
           setForm({
             ttlMinutes: String(current.ttlMinutes),
             maxUses: String(current.maxUses),
@@ -403,11 +407,27 @@ window.__ModuleLoader__.load({
                     className: 'dsh-login-qr-input dsh-login-qr-textarea',
                     rows: 4,
                     value: form.allowCidrs,
-                    placeholder: '127.0.0.1/32\n10.144.0.0/24',
+                    placeholder: '127.0.0.1/32\n192.168.1.0/24',
                     onChange: (event) => setForm({ ...form, allowCidrs: event.target.value }),
                   }),
                 ),
                 h('p', { className: 'dsh-login-qr-note' }, t.cidrHint),
+                detected.length > 0
+                  ? h(
+                      'button',
+                      {
+                        type: 'button',
+                        className: 'dsh-login-qr-detected',
+                        onClick: () =>
+                          setForm({
+                            ttlMinutes: form.ttlMinutes,
+                            maxUses: form.maxUses,
+                            allowCidrs: detected.join('\n'),
+                          }),
+                      },
+                      t.useDetected,
+                    )
+                  : null,
                 h(
                   'div',
                   { className: 'dsh-login-qr-actions' },
@@ -497,6 +517,9 @@ window.__ModuleLoader__.load({
       '.dsh-login-qr-hint{margin:0;color:var(--dsw-alias-label-secondary);font-size:12px;line-height:18px}',
       '.dsh-login-qr-valid{margin:0;color:var(--dsw-alias-label-tertiary);font-size:11px}',
       '.dsh-login-qr-note{margin:0;color:var(--dsw-alias-label-tertiary);font-size:11px;line-height:16px}',
+      '.dsh-login-qr-detected{align-self:flex-start;padding:2px 0;border:0;background:transparent;',
+      'color:var(--dsw-alias-label-secondary);font:inherit;font-size:11px;cursor:pointer;text-decoration:underline}',
+      '.dsh-login-qr-detected:hover{color:var(--dsw-alias-label-primary)}',
       '.dsh-login-qr-settings{display:flex;flex-direction:column;gap:10px}',
       '.dsh-login-qr-field{display:flex;flex-direction:column;gap:4px}',
       '.dsh-login-qr-field-label{font-size:12px;color:var(--dsw-alias-label-secondary)}',

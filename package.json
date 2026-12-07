@@ -1,6 +1,6 @@
 {
   "name": "dsh-login-qr",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": false,
   "type": "module",
   "description": "Web-only login QR code: a composer-dock button that shows the current authenticated Web login link as a QR code.",
